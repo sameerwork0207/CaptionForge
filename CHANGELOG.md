@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 (2026-12-26)
+
+This is the first tagged distribution of CaptionForge. The OpenAPI metadata and private frontend package retain their pre-existing component version 1.1.0.
 
 ### Added
 

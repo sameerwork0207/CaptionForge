@@ -1,6 +1,6 @@
 -r requirements.txt
 pytest==9.0.3
-httpx==0.28.1
+httpx==0.29.0
 # Independent subtitle parsers used to validate exports in tests
 srt==3.5.3
 webvtt-py==0.5.1

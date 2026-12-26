@@ -6,7 +6,7 @@ Media inspection and audio extraction using FFmpeg / ffprobe.
 * ``extract_audio`` converts the first audio stream to 16 kHz mono PCM WAV,
   the format faster-whisper expects.
 
-Raw FFmpeg output is logged server-side only; clients get short, actionable
+Raw FFmpeg output stays out of logs. Clients get short, actionable
 messages without filesystem paths.
 """
 
@@ -78,12 +78,12 @@ def probe_media(path: str, timeout: int = 60) -> MediaInfo:
 
     result = _run(
         ["ffprobe", "-v", "error", "-print_format", "json",
-         *_INPUT_OPTIONS, "-show_format", "-show_streams", path],
+         *_INPUT_OPTIONS, "-show_entries",
+         "format=format_name,duration:stream=codec_type,codec_name:stream_disposition=attached_pic", path],
         timeout,
     )
     if result.returncode != 0:
-        logger.warning("ffprobe failed for %s: %s", path,
-                       result.stderr.decode("utf-8", "replace")[-2000:])
+        logger.warning("ffprobe failed (exit %s)", result.returncode)
         raise MediaError(
             "The file could not be read as audio or video. It may be corrupt or "
             "not a real media file.",
@@ -151,7 +151,7 @@ def validate_media(info: MediaInfo, max_duration_seconds: int) -> None:
 def extract_audio(input_path: str, output_path: str, timeout: int = 600,
                   max_duration_seconds: Optional[int] = None) -> str:
     """Convert the first audio stream to 16 kHz mono 16-bit PCM WAV."""
-    logger.info("Extracting audio: %s -> %s", input_path, output_path)
+    logger.info("Extracting audio")
     cmd = [
         "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
         *_INPUT_OPTIONS, "-i", input_path,
@@ -164,8 +164,7 @@ def extract_audio(input_path: str, output_path: str, timeout: int = 600,
     ]
     result = _run(cmd, timeout)
     if result.returncode != 0:
-        logger.warning("ffmpeg failed (code %s) for %s: %s", result.returncode, input_path,
-                       result.stderr.decode("utf-8", "replace")[-2000:])
+        logger.warning("ffmpeg failed (exit %s)", result.returncode)
         raise MediaError(
             "Could not decode the audio in this file. It may be corrupt or use an "
             "unsupported codec.",

@@ -132,6 +132,7 @@ class JobManager:
         self._jobs: Dict[str, Dict[str, Any]] = {}
         self._order: List[str] = []           # pending job ids in FIFO order
         self._cancel: set[str] = set()
+        self._retry_dirs: set[Path] = set()
         self._lock = threading.RLock()
         self._queue: "queue.Queue[Optional[str]]" = queue.Queue()
         self._stopping = False
@@ -151,7 +152,14 @@ class JobManager:
     def start(self) -> None:
         self.settings.upload_dir.mkdir(parents=True, exist_ok=True)
         self.settings.output_dir.mkdir(parents=True, exist_ok=True)
-        self._recover()
+        if self.settings.beta_origin:
+            # Hosted scratch space is ephemeral. Never import prior local jobs.
+            self.sweep_beta()
+            for entry in self.settings.upload_dir.iterdir():
+                if is_valid_job_id(entry.name):
+                    shutil.rmtree(entry)
+        else:
+            self._recover()
         self.purge_expired()
         self._worker = threading.Thread(target=self._run_worker, name="caption-worker",
                                          daemon=True)
@@ -225,6 +233,32 @@ class JobManager:
         if self._jobs:
             logger.info("Recovered %d job record(s) from disk.", len(self._jobs))
 
+    def remove_upload(self, directory: Path):
+        try:
+            shutil.rmtree(directory)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            if self.settings.beta_origin:
+                with self._lock:
+                    self._retry_dirs.add(directory)
+                logger.error("Upload cleanup failed. Retrying shortly.")
+
+    def sweep_beta(self):
+        self.purge_expired()
+        with self._lock:
+            retry, self._retry_dirs = self._retry_dirs, set()
+            for directory in retry:
+                self.remove_upload(directory)
+            for entry in self.settings.output_dir.iterdir():
+                if is_valid_job_id(entry.name) and entry.name not in self._jobs:
+                    try:
+                        shutil.rmtree(entry)
+                    except FileNotFoundError:
+                        pass
+                    except OSError:
+                        logger.error("Result cleanup failed. Retrying shortly.")
+
     def purge_expired(self) -> int:
         hours = self.settings.job_retention_hours
         if hours <= 0:
@@ -233,8 +267,8 @@ class JobManager:
         expired = []
         with self._lock:
             for job_id, rec in self._jobs.items():
-                fin = _parse_time(rec.get("finished_at"))
-                if rec["status"] not in _ACTIVE and fin and fin < cutoff:
+                fin = _parse_time(rec.get("created_at" if self.settings.beta_origin else "finished_at"))
+                if (self.settings.beta_origin or rec["status"] not in _ACTIVE) and fin and fin < cutoff:
                     expired.append(job_id)
         for job_id in expired:
             self.delete(job_id)
@@ -275,7 +309,7 @@ class JobManager:
             raise QueueFullError("The server is busy with other files. Please try again later.")
 
     def submit(self, job_id: str, input_path: str, filename: str,
-               language: Optional[str], has_video: bool) -> Dict[str, Any]:
+               language: Optional[str], has_video: bool, owner: Optional[str] = None) -> Dict[str, Any]:
         self.ensure_capacity()
         record = {
             "job_id": job_id, "status": JobStatus.PENDING.value, "stage": "queued",
@@ -286,16 +320,28 @@ class JobManager:
             "duration": None, "transcript": None, "segments": None, "edited": False,
             "revision": None, "cue_ids_issued": None, "model": self.settings.whisper_model, "error": None,
         }
+        if self.settings.beta_origin:
+            if not owner:
+                raise ValueError("Missing job owner")
+            record["owner"] = owner
         with self._lock:
+            self.ensure_capacity()
             self._jobs[job_id] = record
+            try:
+                self._persist(job_id)
+            except OSError:
+                self._jobs.pop(job_id, None)
+                shutil.rmtree(self.output_dir(job_id), ignore_errors=True)
+                raise
             self._order.append(job_id)
-            self._persist(job_id)
         self._queue.put(job_id)
         logger.info("Job %s queued", job_id)
         self.purge_expired()
         return copy.deepcopy(record)
 
     def get(self, job_id: str) -> Optional[Dict[str, Any]]:
+        if self.settings.beta_origin:
+            self.purge_expired()
         with self._lock:
             rec = self._jobs.get(job_id)
             if rec is None:
@@ -317,7 +363,7 @@ class JobManager:
         shutil.rmtree(self.output_dir(job_id), ignore_errors=True)
         if rec["status"] != JobStatus.PROCESSING.value:
             # The worker cleans up the upload of a processing job itself.
-            shutil.rmtree(self.upload_dir(job_id), ignore_errors=True)
+            self.remove_upload(self.upload_dir(job_id))
         logger.info("Job %s deleted.", job_id)
         return True
 
@@ -373,7 +419,13 @@ class JobManager:
                 self._order.remove(job_id)
                 input_path = self._jobs[job_id]["input_path"]
                 language = self._jobs[job_id]["language_requested"]
-            self._process(job_id, input_path, language)
+            try:
+                self._process(job_id, input_path, language)
+            except OSError:
+                # Storage failures must not stop the worker or strand temporary audio.
+                logger.error("Job storage failed. Check free space and permissions.")
+                self.delete(job_id)
+                self.remove_upload(self.upload_dir(job_id))
 
     def _process(self, job_id: str, input_path: str, language: Optional[str]) -> None:
         self._update(job_id, status=JobStatus.PROCESSING.value, started_at=_now())
@@ -414,11 +466,11 @@ class JobManager:
                 self._update(job_id, status=JobStatus.ERROR.value, stage=None,
                              finished_at=_now(), error=dict(INTERRUPTED_ERROR))
         except CaptionForgeError as exc:
-            logger.warning("Job %s failed [%s]: %s", job_id, exc.code, exc.message)
+            logger.warning("Job %s failed [%s]", job_id, exc.code)
             self._update(job_id, status=JobStatus.ERROR.value, stage=None,
                          finished_at=_now(), error={"code": exc.code, "message": exc.message})
         except Exception:  # noqa: BLE001 - must never kill the worker thread
-            logger.exception("Job %s failed with an unexpected error", job_id)
+            logger.error("Job %s failed with an unexpected error", job_id)
             self._update(job_id, status=JobStatus.ERROR.value, stage=None, finished_at=_now(),
                          error={"code": "internal_error",
                                 "message": "An unexpected error occurred while processing "
@@ -426,7 +478,7 @@ class JobManager:
         finally:
             with self._lock:
                 self._cancel.discard(job_id)
-            shutil.rmtree(work_dir, ignore_errors=True)
+            self.remove_upload(Path(work_dir))
             with self._lock:
                 rec = self._jobs.get(job_id)
                 if rec is not None:

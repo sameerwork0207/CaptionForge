@@ -7,8 +7,9 @@ Startup (from backend/):
 
 from __future__ import annotations
 
+import asyncio
 import logging
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from typing import Callable, Optional
 
 from fastapi import FastAPI, Request
@@ -17,7 +18,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.routes import router
+from app.beta import Store
+from app.beta_api import BetaGate, router as beta_router
 from app.config import Settings, load_settings
+from app.isolated import isolated_pipeline
 from app.errors import CaptionForgeError
 from app.jobs import JobManager
 from app.pipeline import run_pipeline
@@ -42,23 +46,48 @@ def create_app(settings: Optional[Settings] = None, model_manager=None,
         settings.whisper_model, settings.whisper_device, settings.whisper_compute_type,
         download_root=str(settings.model_dir) if settings.model_dir else None)
 
+    if settings.beta_origin and pipeline is run_pipeline:
+        pipeline = isolated_pipeline
+
+    async def sweep(jobs, store):
+        while True:
+            await asyncio.sleep(30)
+            try:
+                await asyncio.to_thread(jobs.sweep_beta)
+                await asyncio.to_thread(store.cleanup)
+            except Exception:
+                logger.error("Beta cleanup failed. Check storage permissions and capacity.")
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         if not ffmpeg_available():
             logger.error("FFmpeg/ffprobe not found on PATH — uploads will be rejected.")
         jobs = JobManager(settings, model_manager, pipeline)
+        cleanup = None
+        if settings.beta_origin:
+            app.state.store = Store(settings.beta_db)
+            app.state.store.cleanup()
         jobs.start()
+        if settings.beta_origin:
+            cleanup = asyncio.create_task(sweep(jobs, app.state.store))
         app.state.jobs = jobs
-        logger.info("CaptionForge ready (model=%s, device=%s). API docs at /docs",
+        logger.info("CaptionForge ready (model=%s, device=%s)",
                     settings.whisper_model, settings.whisper_device)
-        yield
-        jobs.stop()
+        try:
+            yield
+        finally:
+            if cleanup:
+                cleanup.cancel()
+                with suppress(asyncio.CancelledError):
+                    await cleanup
+            jobs.stop()
 
     app = FastAPI(
         title="CaptionForge",
         description="Automatic captions for audio/video using faster-whisper. Upload a file, "
                     "poll the job, review/edit captions and download SRT or WebVTT.",
         version="1.1.0",
+        openapi_url=None if settings.beta_origin else "/openapi.json",
         lifespan=lifespan,
     )
     app.state.settings = settings
@@ -102,6 +131,9 @@ def create_app(settings: Optional[Settings] = None, model_manager=None,
             "detail": msg, "code": "validation_error",
             "errors": [{"loc": list(e.get("loc", [])), "msg": e.get("msg")} for e in errors]})
 
+    if settings.beta_origin:
+        app.include_router(beta_router)
+        app.add_middleware(BetaGate, settings=settings)
     app.include_router(router)
 
     @app.get("/")

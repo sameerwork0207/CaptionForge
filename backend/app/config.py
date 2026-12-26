@@ -8,7 +8,9 @@ See ``backend/.env.example`` for the full list with defaults.
 
 from __future__ import annotations
 
+import math
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional
@@ -100,6 +102,13 @@ class Settings:
     cors_origins: List[str]
     segmentation: SegmentationConfig = field(default_factory=SegmentationConfig)
 
+    beta_origin: Optional[str] = None
+    beta_db: Optional[Path] = None
+    daily_jobs: int = 3
+    processing_timeout: int = 600
+    request_rate: int = 150
+    login_rate: int = 10
+
     @property
     def max_upload_bytes(self) -> int:
         return self.max_upload_mb * 1024 * 1024
@@ -110,6 +119,21 @@ def load_settings(env: Optional[dict] = None) -> Settings:
     if env is None:
         _load_dotenv(BACKEND_DIR / ".env")
         env = dict(os.environ)
+
+    mode = env.get("CAPTIONFORGE_MODE", "local")
+    hosted = mode == "beta"
+    if mode not in {"local", "beta"} or (not hosted and any(k.startswith("BETA_") for k in env)):
+        raise ConfigError("Beta configuration requires CAPTIONFORGE_MODE=beta")
+    origin = env.get("BETA_ORIGIN", "")
+    db = Path(env.get("BETA_DB", ""))
+    retention = _float(env, "JOB_RETENTION_HOURS", 23.9 if hosted else 24.0)
+    if hosted:
+        if not re.fullmatch(r"https://[a-z0-9.-]+(:[0-9]{1,5})?", origin) or not db.is_absolute():
+            raise ConfigError("Set BETA_ORIGIN to an HTTPS origin and BETA_DB to an absolute path")
+        if not math.isfinite(retention) or not 0 < retention <= 24:
+            raise ConfigError("Beta retention must be positive and at most 24 hours")
+        # Reserve a minute for the independent sweeper.
+        retention = min(retention, 24 - 1 / 60)
 
     device = env.get("WHISPER_DEVICE", "cpu").strip().lower()
     if device not in VALID_DEVICES:
@@ -132,20 +156,26 @@ def load_settings(env: Optional[dict] = None) -> Settings:
     origins = [o.strip() for o in env.get(
         "CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",") if o.strip()]
 
+    scratch = _path(env, "BETA_SCRATCH", BACKEND_DIR / "beta-data")
     return Settings(
-        upload_dir=_path(env, "UPLOAD_DIR", BACKEND_DIR / "uploads"),
-        output_dir=_path(env, "OUTPUT_DIR", BACKEND_DIR / "outputs"),
-        max_upload_mb=_int(env, "MAX_UPLOAD_MB", 500, minimum=1),
-        max_duration_seconds=_int(env, "MAX_DURATION_SECONDS", 3 * 3600, minimum=1,
+        beta_origin=origin if hosted else None, beta_db=db if hosted else None,
+        daily_jobs=_int(env, "BETA_DAILY_JOBS", 3, minimum=1),
+        request_rate=_int(env, "BETA_REQUESTS_PER_MINUTE", 150, minimum=1),
+        login_rate=_int(env, "BETA_LOGINS_PER_MINUTE", 10, minimum=1),
+        processing_timeout=_int(env, "BETA_PROCESSING_SECONDS", 600, minimum=1),
+        upload_dir=scratch / "uploads" if hosted else _path(env, "UPLOAD_DIR", BACKEND_DIR / "uploads"),
+        output_dir=scratch / "results" if hosted else _path(env, "OUTPUT_DIR", BACKEND_DIR / "outputs"),
+        max_upload_mb=_int(env, "MAX_UPLOAD_MB", 50 if hosted else 500, minimum=1),
+        max_duration_seconds=_int(env, "MAX_DURATION_SECONDS", 300 if hosted else 3 * 3600, minimum=1,
                                   maximum=99 * 3600),
-        ffmpeg_timeout_seconds=_int(env, "FFMPEG_TIMEOUT_SECONDS", 600, minimum=5),
+        ffmpeg_timeout_seconds=_int(env, "FFMPEG_TIMEOUT_SECONDS", 60 if hosted else 600, minimum=5),
         whisper_model=env.get("WHISPER_MODEL", "base").strip(),
         whisper_device=device,
         whisper_compute_type=env.get("WHISPER_COMPUTE_TYPE", default_compute).strip(),
         whisper_beam_size=_int(env, "WHISPER_BEAM_SIZE", 5, minimum=1),
         model_dir=Path(model_dir) if model_dir else None,
-        job_retention_hours=_float(env, "JOB_RETENTION_HOURS", 24.0, minimum=0.0),
-        max_queued_jobs=_int(env, "MAX_QUEUED_JOBS", 20, minimum=1),
-        cors_origins=origins,
+        job_retention_hours=retention,
+        max_queued_jobs=_int(env, "MAX_QUEUED_JOBS", 4 if hosted else 20, minimum=1),
+        cors_origins=[origin] if hosted else origins,
         segmentation=seg,
     )

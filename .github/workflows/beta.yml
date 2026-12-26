@@ -24,8 +24,9 @@ jobs:
           docker compose exec -T backend test -w /data/private
           docker compose exec -T backend test -w /tmp/jobs
           docker compose exec -T backend python -m app.beta stats
-          docker compose exec -T backend python -c "import socket; assert socket.getaddrinfo('localhost', 8000)"
-          test -z "$(docker compose port backend 8000 2>/dev/null || true)"
+          docker inspect "$(docker compose ps -q backend)" |
+            jq -e 'length == 1 and (.[0].HostConfig.PortBindings | length == 0) and
+              (.[0].NetworkSettings.Ports | [.[] | select(length > 0)] | length == 0)'
       - if: failure()
         run: docker compose logs
       - if: always()

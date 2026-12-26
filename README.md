@@ -20,6 +20,14 @@ No account, API key or external transcription service is required.
 | --- | --- |
 | ![Upload form with file and language controls](docs/media/upload.png) | ![Four timed captions and the SRT and WebVTT export controls](docs/media/editor.png) |
 
+## Invite-only hosted beta
+
+The default installation below runs on your computer. For a small hosted trial, follow the
+[deployment and privacy checklist](docs/HOSTED_BETA.md). The separate beta stack sends media to the
+operator's server, requires an invitation and uses HTTPS. Its starting limits are 50 MiB, five
+minutes and three accepted jobs per invitation per UTC day. Results expire within 24 hours
+and disappear on restart. **Never expose the local API publicly.**
+
 ## Quick start with Docker Compose
 
 Install Docker with Compose v2 and Linux containers. On Windows, macOS or Linux, run

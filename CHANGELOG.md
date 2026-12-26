@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Add an optional invite-only beta with expiring sessions, revocation, per-tester job ownership, quotas and feedback.
+- Bound hosted uploads, CPU inference and retention. Keep hosted jobs separate from local storage.
+- Add an HTTPS Compose deployment, a CPU benchmark and hosted security and browser tests.
+
 ## 1.0.0 (2026-12-26)
 
 This is the first tagged distribution of CaptionForge. The OpenAPI metadata and private frontend package retain their pre-existing component version 1.1.0.

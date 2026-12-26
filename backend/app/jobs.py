@@ -334,10 +334,11 @@ class JobManager:
                 shutil.rmtree(self.output_dir(job_id), ignore_errors=True)
                 raise
             self._order.append(job_id)
+            pending = copy.deepcopy(record)
         self._queue.put(job_id)
         logger.info("Job %s queued", job_id)
         self.purge_expired()
-        return copy.deepcopy(record)
+        return pending
 
     def get(self, job_id: str) -> Optional[Dict[str, Any]]:
         if self.settings.beta_origin:
@@ -431,14 +432,21 @@ class JobManager:
         self._update(job_id, status=JobStatus.PROCESSING.value, started_at=_now())
         work_dir = str(self.upload_dir(job_id))
         try:
-            result = self.pipeline(
-                input_path, work_dir, self.settings, self.model_manager,
-                language=language,
-                on_stage=lambda s: self._update(job_id, stage=s),
-                on_progress=lambda p: self._update(job_id, persist=False,
-                                                   progress=round(p, 3)),
-                should_cancel=lambda: self._stopping or job_id in self._cancel,
-            )
+            try:
+                result = self.pipeline(
+                    input_path, work_dir, self.settings, self.model_manager,
+                    language=language,
+                    on_stage=lambda s: self._update(job_id, stage=s),
+                    on_progress=lambda p: self._update(job_id, persist=False,
+                                                       progress=round(p, 3)),
+                    should_cancel=lambda: self._stopping or job_id in self._cancel,
+                )
+            finally:
+                # A terminal state must never race the removal of input metadata.
+                self.remove_upload(Path(work_dir))
+                with self._lock:
+                    if job_id in self._jobs:
+                        self._jobs[job_id].pop("input_path", None)
             with self._lock:
                 if job_id not in self._jobs:
                     raise JobCancelledError("deleted")
@@ -478,9 +486,3 @@ class JobManager:
         finally:
             with self._lock:
                 self._cancel.discard(job_id)
-            self.remove_upload(Path(work_dir))
-            with self._lock:
-                rec = self._jobs.get(job_id)
-                if rec is not None:
-                    rec.pop("input_path", None)
-                    self._persist(job_id)

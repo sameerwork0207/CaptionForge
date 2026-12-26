@@ -44,7 +44,8 @@ def run_pipeline(
 ) -> PipelineResult:
     on_stage("extracting")
     wav_path = os.path.join(work_dir, "audio.wav")
-    audio_svc.extract_audio(input_path, wav_path, timeout=settings.ffmpeg_timeout_seconds)
+    audio_svc.extract_audio(input_path, wav_path, timeout=settings.ffmpeg_timeout_seconds,
+                            max_duration_seconds=settings.max_duration_seconds)
     duration = audio_svc.wav_duration(wav_path)
     if duration > settings.max_duration_seconds:
         # Containers that do not report duration are only checked here.

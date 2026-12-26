@@ -88,3 +88,19 @@ def test_duration_messages_are_readable(seconds, text):
     assert audio.format_duration(seconds) == text
     assert audio.too_long_message(10.5, 10) == \
         "The media is 10.5 seconds long; the maximum is 10 seconds."
+
+
+def test_reject_playlist_disguised_as_audio(tmp_path, media):
+    (tmp_path / "clip.wav").write_bytes(media.speech_wav.read_bytes())
+    playlist = tmp_path / "playlist.wav"
+    playlist.write_text("ffconcat version 1.0\nfile clip.wav\n")
+    with pytest.raises(MediaError):
+        audio.probe_media(str(playlist))
+    with pytest.raises(MediaError):
+        audio.extract_audio(str(playlist), str(tmp_path / "out.wav"))
+
+
+def test_extraction_bounds_decoded_size_and_preserves_overflow(media, tmp_path):
+    out = tmp_path / "limited.wav"
+    audio.extract_audio(str(media.speech_wav), str(out), max_duration_seconds=2)
+    assert audio.wav_duration(str(out)) == pytest.approx(3, abs=0.01)

@@ -160,7 +160,7 @@ async def transcribe_file(
     finally:
         await file.close()
 
-    logger.info("Job %s accepted: %s (%d bytes, %s)", job_id, filename, size, info.format_name)
+    logger.info("Job %s accepted (%d bytes, %s)", job_id, size, info.format_name)
     return CreateJobResponse(job_id=job_id, status=JobStatus.PENDING)
 
 

@@ -291,7 +291,7 @@ class JobManager:
             self._order.append(job_id)
             self._persist(job_id)
         self._queue.put(job_id)
-        logger.info("Job %s queued (%s)", job_id, filename)
+        logger.info("Job %s queued", job_id)
         self.purge_expired()
         return copy.deepcopy(record)
 

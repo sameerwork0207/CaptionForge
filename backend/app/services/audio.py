@@ -26,6 +26,10 @@ from app.errors import FFmpegUnavailableError, MediaError
 logger = logging.getLogger(__name__)
 
 AUDIO_EXTENSIONS = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus"}
+# Only accept local files and self-contained media demuxers. FFmpeg detects
+# formats from bytes, so an extension check alone also accepts playlists.
+_INPUT_OPTIONS = ["-protocol_whitelist", "file", "-format_whitelist",
+                  "wav,mp3,aac,flac,ogg,mov,mp4,m4a,3gp,3g2,mj2,matroska,webm"]
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv", ".webm"}
 SUPPORTED_EXTENSIONS = AUDIO_EXTENSIONS | VIDEO_EXTENSIONS
 
@@ -74,7 +78,7 @@ def probe_media(path: str, timeout: int = 60) -> MediaInfo:
 
     result = _run(
         ["ffprobe", "-v", "error", "-print_format", "json",
-         "-show_format", "-show_streams", path],
+         *_INPUT_OPTIONS, "-show_format", "-show_streams", path],
         timeout,
     )
     if result.returncode != 0:
@@ -144,12 +148,15 @@ def validate_media(info: MediaInfo, max_duration_seconds: int) -> None:
         )
 
 
-def extract_audio(input_path: str, output_path: str, timeout: int = 600) -> str:
+def extract_audio(input_path: str, output_path: str, timeout: int = 600,
+                  max_duration_seconds: Optional[int] = None) -> str:
     """Convert the first audio stream to 16 kHz mono 16-bit PCM WAV."""
     logger.info("Extracting audio: %s -> %s", input_path, output_path)
     cmd = [
         "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-        "-i", input_path,
+        *_INPUT_OPTIONS, "-i", input_path,
+        # Keep one extra second so the pipeline can reject overlong input.
+        *(["-t", str(max_duration_seconds + 1)] if max_duration_seconds else []),
         "-map", "0:a:0",          # first audio stream only
         "-vn", "-sn", "-dn",
         "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le",

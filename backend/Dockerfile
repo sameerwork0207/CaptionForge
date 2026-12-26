@@ -3,7 +3,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HF_HOME=/data/models OUTPUT_DIR
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libgomp1 \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --create-home forge && mkdir -p uploads /data/models /data/results \
+    && useradd --create-home forge && mkdir -p uploads /data/private /data/models /data/results \
     && chown -R forge:forge uploads /data
 COPY requirements.txt .
 RUN python -m pip install --no-cache-dir --upgrade pip setuptools \

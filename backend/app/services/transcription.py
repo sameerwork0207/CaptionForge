@@ -118,7 +118,7 @@ class ModelManager:
                         model = self._load_cuda(compute)
                         self.active_device = "cuda"
                     except Exception as exc:  # noqa: BLE001 - any CUDA failure → CPU
-                        logger.warning("CUDA unavailable (%s); falling back to CPU.", exc)
+                        logger.warning("CUDA unavailable, falling back to CPU.")
                         compute = "int8" if self.compute_type in ("default", "float16") else self.compute_type
                         model = self._load("cpu", compute)
                         self.active_device = "cpu"
@@ -137,7 +137,7 @@ class ModelManager:
 
 def _map_model_error(exc: Exception, model_name: str) -> ModelUnavailableError:
     text = str(exc)
-    logger.error("Model load failed: %r", exc)
+    logger.error("Model load failed")
     if "cublas" in text.lower() or "cudnn" in text.lower() or "cuda" in text.lower():
         return ModelUnavailableError(
             "GPU inference is not available (CUDA runtime libraries missing or "
@@ -172,7 +172,7 @@ def transcribe(
     the decoder has reached. ``should_cancel`` is checked after every segment.
     """
     model = model_manager.get()
-    logger.info("Transcribing %s (language=%s)", audio_path, language or "auto")
+    logger.info("Transcribing audio")
 
     try:
         segments_iter, info = model.transcribe(
@@ -206,7 +206,7 @@ def transcribe(
     except RuntimeError as exc:
         if "cublas" in str(exc).lower() or "cudnn" in str(exc).lower():
             raise _map_model_error(exc, model_manager.model_name) from exc
-        logger.exception("Transcription failed")
+        logger.error("Transcription failed")
         raise TranscriptionError("Speech recognition failed while processing this file.") from exc
 
     logger.info("Transcription complete: language=%s (p=%.2f), %d segments",

@@ -32,6 +32,22 @@ npm ci; npm test; npm run typecheck; npm run lint; npm run build; npm audit
 Set `E2E_SCREENSHOT_DIR=<dir>` to keep browser screenshots. The browser tests need Chrome or Edge, which
 Playwright drives through its `chrome`/`msedge` channel, so no browser download is needed.
 
+## Hosted beta
+
+Run `python -m pytest tests/test_beta.py` from the backend virtual environment for invite, cookie,
+rate, quota, resource, isolation and cleanup checks. The real hosted browser test needs OpenSSL,
+Playwright and a static beta build. In Bash, from the repository root with both dependency sets installed, run
+
+```sh
+(cd frontend && NEXT_PUBLIC_CAPTIONFORGE_MODE=beta npm run build)
+cd backend
+CF_TEST_WEB="$PWD/../frontend/out" python -m pytest tests/test_beta_browser.py
+```
+
+The test uses a temporary TLS certificate and ephemeral loopback port. The manual model workflow
+also exercises the private Compose stack with a real model and an ephemeral invitation.
+The public beta site is never required for these tests.
+
 ## Inventory: what is real and what is mocked
 
 | File | Cases | Kind | Speech model | Notes |

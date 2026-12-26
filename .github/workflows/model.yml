@@ -19,5 +19,22 @@ jobs:
       - run: python -m playwright install --with-deps chromium
       - run: npm ci
         working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+        env:
+          NEXT_PUBLIC_CAPTIONFORGE_MODE: beta
       - run: python -m pytest -m "model or e2e" -q
+        env:
+          CF_TEST_WEB: ${{ github.workspace }}/frontend/out
         working-directory: backend
+      - name: Exercise the isolated Compose stack on loopback
+        env:
+          BETA_HOST: localhost
+          BETA_BIND: 127.0.0.1
+          COMPOSE_FILE: compose.beta.yaml
+        run: |
+          docker compose --profile setup run --rm --build prepare
+          docker compose up --build --wait --wait-timeout 120
+          python backend/eval/beta_smoke.py
+      - if: always()
+        run: docker compose -f compose.beta.yaml --env-file .beta.env.example down

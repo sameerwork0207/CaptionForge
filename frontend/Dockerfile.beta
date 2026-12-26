@@ -1,0 +1,12 @@
+FROM node:24-bookworm-slim AS build
+WORKDIR /app
+ENV NEXT_TELEMETRY_DISABLED=1 NEXT_PUBLIC_CAPTIONFORGE_MODE=beta
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit
+COPY . .
+RUN npm run build
+
+FROM caddy:2-alpine
+COPY --from=build /app/out /srv
+COPY Caddyfile /etc/caddy/Caddyfile
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s CMD wget -qO- http://127.0.0.1:8080/health || exit 1

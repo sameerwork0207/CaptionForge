@@ -225,3 +225,25 @@ def test_update_captions_rewrites_exports(jm_factory):
     assert "edited text" in jm.subtitle_path(j, "srt").read_text(encoding="utf-8")
     assert "edited text" in jm.subtitle_path(j, "vtt").read_text(encoding="utf-8")
     assert jm.get(j)["edited"] is True
+
+
+def test_cleanup_precedes_terminal_status(jm_factory, monkeypatch):
+    jm = jm_factory()
+    entered, release = threading.Event(), threading.Event()
+    remove = jm.remove_upload
+
+    def slow_cleanup(path):
+        entered.set()
+        release.wait(5)
+        remove(path)
+
+    monkeypatch.setattr(jm, "remove_upload", slow_cleanup)
+    job_id = jm.new_job_id()
+    jm.submit(job_id, make_input(jm, job_id), "sample.wav", None, False)
+    try:
+        assert entered.wait(5)
+        assert jm.get(job_id)["status"] == "processing"
+    finally:
+        release.set()
+    assert wait(jm, job_id)["status"] == "done"
+    assert not jm.upload_dir(job_id).exists()

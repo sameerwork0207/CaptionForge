@@ -3,6 +3,7 @@
 !package-lock.json
 !tsconfig.json
 !next.config.mjs
+!Caddyfile
 !eslint.config.mjs
 !app/
 !components/

@@ -16,13 +16,13 @@ from __future__ import annotations
 
 import logging
 import os
-import shutil
 from typing import Optional
 
 from fastapi import APIRouter, File, Form, Query, Request, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
+from app.beta import COOKIE
 from app.errors import CaptionForgeError, MediaError
 from app.jobs import JobManager, is_valid_job_id
 from app.models.job import (CaptionSegment, CreateJobResponse, ErrorResponse, JobError,
@@ -59,7 +59,8 @@ def _jobs(request: Request) -> JobManager:
 
 def _get_job(request: Request, job_id: str) -> dict:
     job = _jobs(request).get(job_id) if is_valid_job_id(job_id) else None
-    if job is None:
+    if job is None or (request.app.state.settings.beta_origin and
+                       job.get("owner") != request.state.owner):
         raise NotFound(f"Job '{job_id}' not found.")
     return job
 
@@ -153,9 +154,17 @@ async def transcribe_file(
                                        settings.max_upload_bytes)
         info = await run_in_threadpool(audio_svc.probe_media, input_path, 60)
         audio_svc.validate_media(info, settings.max_duration_seconds)
-        jobs.submit(job_id, input_path, filename, lang, info.has_video)
-    except Exception:
-        shutil.rmtree(upload_dir, ignore_errors=True)
+        owner = None
+        if settings.beta_origin:
+            owner = request.state.owner
+            store = request.app.state.store
+            if store.owner(request.cookies.get(COOKIE, "")) != owner:
+                raise CaptionForgeError("Your session expired.", code="session", http_status=401)
+            jobs.ensure_capacity()
+            store.claim(owner, settings.daily_jobs)
+        jobs.submit(job_id, input_path, filename, lang, info.has_video, owner=owner)
+    except BaseException:
+        jobs.remove_upload(upload_dir)
         raise
     finally:
         await file.close()
@@ -211,6 +220,9 @@ async def update_segments(request: Request, job_id: str, body: UpdateCaptionsReq
     job = _get_job(request, job_id)
     if job["status"] != JobStatus.DONE.value:
         raise NotReady("Captions can only be edited after the job has finished.")
+    if request.app.state.settings.beta_origin and (
+            len(body.segments) > 1000 or len(job.get("cue_ids_issued") or []) > 5000):
+        raise CaptionForgeError("Beta caption limit exceeded.", code="caption_limit", http_status=413)
     try:
         captions = normalize_edited_captions([s.model_dump() for s in body.segments])
     except CaptionValidationError as exc:
@@ -239,6 +251,7 @@ async def download(request: Request, job_id: str,
 @router.delete("/jobs/{job_id}", status_code=204, responses=ERRORS)
 async def delete_job(request: Request, job_id: str):
     """Delete a job and its files. A job that is processing is cancelled."""
+    _get_job(request, job_id)
     if not (is_valid_job_id(job_id) and await run_in_threadpool(_jobs(request).delete, job_id)):
         raise NotFound(f"Job '{job_id}' not found.")
     return Response(status_code=204)

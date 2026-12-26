@@ -46,6 +46,8 @@ def run_pipeline(
     wav_path = os.path.join(work_dir, "audio.wav")
     audio_svc.extract_audio(input_path, wav_path, timeout=settings.ffmpeg_timeout_seconds,
                             max_duration_seconds=settings.max_duration_seconds)
+    if settings.beta_origin:
+        os.unlink(input_path)
     duration = audio_svc.wav_duration(wav_path)
     if duration > settings.max_duration_seconds:
         # Containers that do not report duration are only checked here.
@@ -64,6 +66,8 @@ def run_pipeline(
         should_cancel=should_cancel,
     )
 
+    if settings.beta_origin:
+        os.unlink(wav_path)
     on_stage("segmenting")
     captions = caption_svc.build_captions(out.segments, settings.segmentation)
     return PipelineResult(

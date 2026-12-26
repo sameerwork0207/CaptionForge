@@ -28,5 +28,11 @@ htmlcov/
 *.pth
 model.bin
 backend/models/
+backend/beta-data/
+*.sqlite*
+*.db
+*.db-*
+.beta.env
+*.crt
 .DS_Store
 Thumbs.db

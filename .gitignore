@@ -10,3 +10,23 @@ backend/uploads/*
 !backend/uploads/.gitkeep
 backend/outputs/*
 !backend/outputs/.gitkeep
+
+# Local configuration, logs and caches
+.env
+.env.*
+!.env.example
+*.log
+.coverage
+htmlcov/
+.cache/
+.next-e2e-*/
+*.pem
+*.key
+*.safetensors
+*.onnx
+*.pt
+*.pth
+model.bin
+backend/models/
+.DS_Store
+Thumbs.db

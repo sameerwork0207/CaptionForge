@@ -1,0 +1,10 @@
+**
+!package.json
+!package-lock.json
+!tsconfig.json
+!next.config.mjs
+!eslint.config.mjs
+!app/
+!components/
+!lib/
+**/.env*

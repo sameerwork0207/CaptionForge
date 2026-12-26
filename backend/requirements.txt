@@ -3,7 +3,7 @@
 # DoS on the unauthenticated subtitle download endpoint) by lifting the starlette<0.42
 # ceiling (pip-audit, 2026-10-17; see docs/VERIFICATION_RESULTS.md).
 fastapi==0.135.0
-uvicorn[standard]==0.34.0
+uvicorn[standard]==0.58.0
 # 0.0.31 fixes five multipart-parsing DoS advisories present in 0.0.20 (pip-audit, 2026-10-15)
 python-multipart==0.0.31
 pydantic==2.10.4

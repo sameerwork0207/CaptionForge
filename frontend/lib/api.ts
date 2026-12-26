@@ -1,6 +1,7 @@
 // Typed client for the CaptionForge FastAPI backend.
 
-export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000").replace(
+export const HOSTED = process.env.NEXT_PUBLIC_CAPTIONFORGE_MODE === "beta";
+export const API_BASE = HOSTED ? "" : (process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000").replace(
   /\/$/,
   "",
 );
@@ -81,10 +82,11 @@ async function parseError(res: Response): Promise<ApiError> {
   } catch {
     /* non-JSON error body */
   }
+  if (HOSTED && res.status === 401 && code === "session") window.dispatchEvent(new Event("session-ended"));
   return new ApiError(detail, res.status, code);
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${API_BASE}${path}`, { cache: "no-store", ...init });
@@ -101,22 +103,22 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const getHealth = () => request<Health>("/api/health");
 export const getConfig = () => request<ServerConfig>("/api/config");
-export const getStatus = (id: string) => request<StatusResponse>(`/api/status/${id}`);
-export const getResult = (id: string) => request<ResultResponse>(`/api/result/${id}`);
-export const deleteJob = (id: string) => request<void>(`/api/jobs/${id}`, { method: "DELETE" });
+export const getStatus = (id: string) => request<StatusResponse>(`/api/status/${encodeURIComponent(id)}`);
+export const getResult = (id: string) => request<ResultResponse>(`/api/result/${encodeURIComponent(id)}`);
+export const deleteJob = (id: string) => request<void>(`/api/jobs/${encodeURIComponent(id)}`, { method: "DELETE" });
 
 export const saveSegments = (
   id: string,
   segments: { id?: string | null; start: number; end: number; text: string }[],
 ) =>
-  request<ResultResponse>(`/api/result/${id}/segments`, {
+  request<ResultResponse>(`/api/result/${encodeURIComponent(id)}/segments`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ segments }),
   });
 
 export const downloadUrl = (id: string, format: "srt" | "vtt") =>
-  `${API_BASE}/api/download/${id}?format=${format}`;
+  `${API_BASE}/api/download/${encodeURIComponent(id)}?format=${format}`;
 
 /** Filename from a Content-Disposition header (plain or RFC 5987 form). */
 export function dispositionFilename(header: string | null, fallback: string): string {
@@ -182,6 +184,7 @@ export function uploadFile(
       } catch {
         /* ignore */
       }
+      if (HOSTED && xhr.status === 401) window.dispatchEvent(new Event("session-ended"));
       if (xhr.status === 202 && body.job_id) resolve(body.job_id);
       else
         reject(

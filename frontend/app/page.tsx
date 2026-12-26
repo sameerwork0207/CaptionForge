@@ -1,11 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import BetaGate from "@/components/BetaGate";
 import CaptionEditor from "@/components/CaptionEditor";
 import JobProgress from "@/components/JobProgress";
 import UploadPanel from "@/components/UploadPanel";
 import {
   API_BASE,
+  HOSTED,
   ApiError,
   deleteJob,
   getConfig,
@@ -31,6 +33,10 @@ function setJobInUrl(jobId: string | null) {
 }
 
 export default function Home() {
+  return HOSTED ? <BetaGate><Workspace /></BetaGate> : <Workspace />;
+}
+
+function Workspace() {
   const [config, setConfig] = useState<ServerConfig | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -62,7 +68,7 @@ export default function Home() {
   // Resume a job from ?job=<id> after a page reload.
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("job");
-    if (id) {
+    if (id && /^[0-9a-f-]{36}$/.test(id)) {
       setJobId(id);
       setPhase("processing");
     }
@@ -231,7 +237,7 @@ export default function Home() {
       )}
 
       <footer className="footer muted small">
-        Backend: {API_BASE}
+        {HOSTED ? "Hosted beta" : `Backend: ${API_BASE}`}
         {health ? ` · model ${health.model.name} on ${health.model.active_device ?? health.model.device}` : ""}
         {" · "}Speech recognition is automatic and can contain mistakes. Please review captions before publishing.
       </footer>

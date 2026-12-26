@@ -1,0 +1,32 @@
+name: Hosted beta smoke
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  private-compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE_FILE: compose.beta.yaml
+      BETA_HOST: localhost
+      BETA_BIND: 127.0.0.1
+    steps:
+      - uses: actions/checkout@v6
+      - run: docker compose config --quiet
+      - run: docker compose up --build --wait --wait-timeout 120
+      - name: Check loopback TLS, isolated API and private storage
+        run: |
+          curl --retry 4 --retry-all-errors -kfSs https://localhost/ | grep -q CaptionForge
+          curl -kfSs https://localhost/api/health | jq -e '.ffmpeg'
+          test "$(curl -ksS -o /dev/null -w '%{http_code}' https://localhost/api/config)" = 401
+          docker compose exec -T backend test -w /data/private
+          docker compose exec -T backend test -w /tmp/jobs
+          docker compose exec -T backend python -m app.beta stats
+          docker compose exec -T backend python -c "import socket; assert socket.getaddrinfo('localhost', 8000)"
+          test -z "$(docker compose port backend 8000 2>/dev/null || true)"
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down

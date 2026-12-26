@@ -1,0 +1,80 @@
+name: captionforge-beta
+services:
+  backend:
+    build: ./backend
+    command: ["uvicorn", "app.hosted:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", "--no-proxy-headers", "--limit-concurrency", "32"]
+    init: true
+    restart: unless-stopped
+    environment:
+      CAPTIONFORGE_MODE: beta
+      BETA_ORIGIN: https://${BETA_HOST:?Set BETA_HOST to the public hostname}
+      BETA_DB: /data/private/beta.sqlite
+      BETA_SCRATCH: /tmp/jobs
+      BETA_DAILY_JOBS: ${BETA_DAILY_JOBS:-3}
+      BETA_PROCESSING_SECONDS: ${BETA_PROCESSING_SECONDS:-600}
+      BETA_LOGINS_PER_MINUTE: ${BETA_LOGINS_PER_MINUTE:-10}
+      BETA_REQUESTS_PER_MINUTE: ${BETA_REQUESTS_PER_MINUTE:-150}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}
+      MAX_DURATION_SECONDS: ${MAX_DURATION_SECONDS:-300}
+      MAX_QUEUED_JOBS: ${MAX_QUEUED_JOBS:-4}
+      JOB_RETENTION_HOURS: ${JOB_RETENTION_HOURS:-23.9}
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "1"
+      HF_HUB_OFFLINE: "1"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      WHISPER_DEVICE: cpu
+      WHISPER_MODEL: base
+    read_only: true
+    tmpfs:
+      - /tmp:size=640m,mode=1777,noexec,nosuid,nodev
+    volumes:
+      - models:/data/models
+      - private:/data/private
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 1.8
+    mem_limit: 2400m
+    memswap_limit: 2400m
+    pids_limit: 128
+    networks: [private_net]
+    logging:
+      options:
+        max-size: "5m"
+        max-file: "2"
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.beta
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    environment:
+      BETA_HOST: ${BETA_HOST:?Set BETA_HOST}
+      BETA_BODY_LIMIT: ${BETA_BODY_LIMIT:-51MiB}
+    ports:
+      - "${BETA_BIND:-127.0.0.1}:80:80"
+      - "${BETA_BIND:-127.0.0.1}:443:443"
+    volumes:
+      - certificates:/data
+      - caddy_config:/config
+    networks: [private_net, edge]
+    mem_limit: 256m
+    pids_limit: 64
+    security_opt: ["no-new-privileges:true"]
+  prepare:
+    profiles: ["setup"]
+    build: ./backend
+    volumes:
+      - models:/data/models
+    command: ["python", "-c", "from faster_whisper import WhisperModel; WhisperModel('base', device='cpu', compute_type='int8')"]
+    networks: [edge]
+volumes:
+  private:
+  models:
+  certificates:
+  caddy_config:
+networks:
+  private_net:
+    internal: true
+  edge: {}

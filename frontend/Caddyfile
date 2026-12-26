@@ -1,0 +1,43 @@
+{
+    admin off
+    servers {
+        timeouts {
+            read_header 10s
+            read_body 120s
+            idle 60s
+        }
+    }
+    # Avoid logging client URLs, headers or media details on proxy errors.
+    log default {
+        output discard
+    }
+}
+
+http://127.0.0.1:8080 {
+    respond /health "ready"
+}
+
+{$BETA_HOST} {
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+        X-Frame-Options "DENY"
+        Content-Security-Policy "default-src 'self'; connect-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        -Server
+    }
+    handle /api/* {
+        request_body {
+            max_size {$BETA_BODY_LIMIT:51MiB}
+        }
+        reverse_proxy backend:8000 {
+            transport http {
+                response_header_timeout 210s
+            }
+        }
+    }
+    handle {
+        root * /srv
+        file_server
+    }
+}

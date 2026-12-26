@@ -1,32 +1,48 @@
 # CaptionForge
 
-CaptionForge automatically captions audio and video. You upload a file, it transcribes the speech locally with
-[faster-whisper](https://github.com/SYSTRAN/faster-whisper), splits the text into readable timed captions,
-and lets you review and edit them in the browser. You can then export **SRT** or **WebVTT** files.
+[![CI](https://github.com/sameerwork0207/CaptionForge/actions/workflows/ci.yml/badge.svg)](https://github.com/sameerwork0207/CaptionForge/actions/workflows/ci.yml)
+[![Dependency audits](https://github.com/sameerwork0207/CaptionForge/actions/workflows/audit.yml/badge.svg)](https://github.com/sameerwork0207/CaptionForge/actions/workflows/audit.yml)
+![Python 3.11](https://img.shields.io/badge/Python-3.11-3776AB)
+![Next.js 15](https://img.shields.io/badge/Next.js-15-black)
+[![MIT license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-- **Backend:** Python 3.11, FastAPI, FFmpeg, faster-whisper (CTranslate2), in `backend/`
-- **Frontend:** Next.js 15, React 19, TypeScript, in `frontend/`
-- Runs on one machine with no cloud services, database or API keys. The speech model is downloaded once from
-  Hugging Face and then cached.
+Turn a recording into editable, timed subtitles on your own computer. CaptionForge uses
+[faster-whisper](https://github.com/SYSTRAN/faster-whisper) to recognize speech locally.
+No account, API key or external transcription service is required.
 
-Documentation:
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the design.
-- [docs/TESTING.md](docs/TESTING.md): how to run the tests.
-- [docs/VERIFICATION_RESULTS.md](docs/VERIFICATION_RESULTS.md): independent verification evidence and accuracy
-  measurements.
-- [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md): known limitations.
-- [docs/PROJECT_AUDIT.md](docs/PROJECT_AUDIT.md): the original audit.
+- Upload audio or video, choose a language or use automatic detection, and track progress.
+- Preview captions, jump to a cue, change its timing or text, and insert or remove cues.
+- Save revisions, reopen a job from its URL and download SRT or WebVTT.
 
----
+[Watch the 30-second walkthrough (MP4)](docs/media/demo.mp4) recorded with the included synthetic speech fixture.
 
-## 1. Prerequisites
+| Select a recording | Review and edit |
+| --- | --- |
+| ![Upload form with file and language controls](docs/media/upload.png) | ![Four timed captions and the SRT and WebVTT export controls](docs/media/editor.png) |
 
-| Tool | Version used | Check |
-|---|---|---|
-| Python | 3.11 | `python --version` |
-| FFmpeg + ffprobe | any recent (developed with 9.0) | `ffmpeg -version` and `ffprobe -version` |
-| Node.js + npm | Node 20+ (developed with 24) | `node --version` |
-| Disk | ~150 MB for the `base` model, ~300 MB for Python packages | |
+## Quick start with Docker Compose
+
+Install Docker with Compose v2 and Linux containers. On Windows, macOS or Linux, run
+
+```sh
+git clone https://github.com/sameerwork0207/CaptionForge.git
+cd CaptionForge
+docker compose up --build --wait
+```
+
+Open [CaptionForge](http://localhost:3000) and try [speech_en.wav](backend/tests/fixtures/speech_en.wav).
+The first job downloads the base model from Hugging Face. Once cached, transcription can run offline.
+[API health](http://localhost:8000/api/health) reports FFmpeg availability and model state. A cold model loads on demand.
+
+Both ports bind to loopback. Keep them private because the API has no authentication.
+Use `docker compose logs` to diagnose startup and `docker compose down` to stop.
+Named volumes retain models and results across container recreation. Delete sensitive jobs from the editor.
+This Compose setup targets a browser on the same computer and CPU inference.
+
+## Native installation
+
+Use Python 3.11, Node.js 24 with npm, and FFmpeg with ffprobe on PATH. The frontend test runner uses
+Node's TypeScript support. Clone the repository as above and skip the Compose command.
 
 **Installing FFmpeg**
 - **Windows:** `winget install Gyan.FFmpeg`, then open a new terminal so `PATH` is updated.
@@ -36,40 +52,37 @@ Documentation:
 FFmpeg must be on `PATH`. `GET /api/health` reports `"ffmpeg": true|false`. If it is missing, uploads are
 rejected with HTTP 503 (`ffmpeg_unavailable`) and the UI shows a banner.
 
-## 2. Backend setup
+### API
 
-```powershell
-cd backend
-python -m venv .venv
-.venv\Scripts\activate            # macOS/Linux: source .venv/bin/activate
-pip install -r requirements.txt   # add -r requirements-dev.txt for tests
-copy .env.example .env            # optional; every setting has a default
-uvicorn app.main:app --port 8000
+In one terminal, from the repository root, create a virtual environment with `cd backend` and
+`python -m venv .venv` (use `python3.11` or `py -3.11` as needed).
+Activate it with `.\.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` in Bash or Zsh.
+
+```sh
+python -m pip install --upgrade pip setuptools
+python -m pip install -r requirements.txt
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-- API: http://localhost:8000. Interactive docs: http://localhost:8000/docs
-- **Model download:** the first transcription downloads the selected model (`base`, about 142 MB) into the Hugging
-  Face cache (`~/.cache/huggingface`, or `WHISPER_MODEL_DIR`). This needs internet access once and is then
-  offline-capable. Download failures appear as a job error with code `model_unavailable`.
-- Do not use `--reload` together with `--workers` > 1. The job queue lives inside a single process (see
-  Architecture).
+Use one worker. Visit the [interactive API documentation](http://localhost:8000/docs).
+The default cache is under `~/.cache/huggingface`. Set `WHISPER_MODEL_DIR` to choose another location.
 
-## 3. Frontend setup
+### Web interface
 
-```powershell
+In a second terminal from the repository root, run
+
+```sh
 cd frontend
-npm install
-copy .env.example .env.local      # only if the backend is not at http://localhost:8000
-npm run dev                       # development, http://localhost:3000
-# or a production build:
+npm ci
 npm run build
-npm start
+npm start -- -H 127.0.0.1
 ```
 
+For development, use `npm run dev -- -H 127.0.0.1` after installing dependencies.
 `NEXT_PUBLIC_API_BASE_URL` is baked in at build time, so rebuild after changing it. The frontend's origin must
 be listed in the backend's `CORS_ORIGINS` (the default allows `http://localhost:3000`).
 
-## 4. Using it
+## Using it
 
 1. Open http://localhost:3000 and drop or select a file. Optionally choose the spoken language; the default is
    automatic detection.
@@ -86,7 +99,7 @@ be listed in the backend's `CORS_ORIGINS` (the default allows `http://localhost:
 Reloading the page keeps your job, because the job id is in the URL. The media preview is only available in the
 tab that uploaded the file, because the server deletes uploads after processing.
 
-## 5. Configuration
+## Configuration
 
 All settings are environment variables. They can also go in `backend/.env`. See
 [`backend/.env.example`](backend/.env.example) for the full list.
@@ -111,7 +124,7 @@ synthetic speech; other hardware and real recordings will differ.
 uses. If they are missing, jobs fail with a clear `model_unavailable` message. `auto` silently uses the CPU
 instead. GPU inference was **not** verified, because those libraries are absent on the development machine.
 
-## 6. Supported input
+## Supported input
 
 - **Extensions:** `.wav .mp3 .m4a .aac .flac .ogg .opus` (audio) and `.mp4 .mov .mkv .webm` (video).
 - The extension is only a first filter. The file must actually be decodable media with at least one audio
@@ -119,9 +132,9 @@ instead. GPU inference was **not** verified, because those libraries are absent 
 - **Rejected with clear errors:** empty files (`empty_file`), non-media or corrupt files (`corrupt_media`),
   video without audio (`no_audio_stream`), audio in a codec FFmpeg cannot decode (`unsupported_codec`), oversize files (`file_too_large`, 413), media that is too long
   (`media_too_long`), and unsupported extensions (`unsupported_format`, 415).
-- Silent audio, music without speech, and very short clips complete successfully with **zero captions**.
+- A successful job can return zero captions if no speech is detected.
 
-## 7. API
+## API
 
 | Method & path | Purpose | Notes |
 |---|---|---|
@@ -130,14 +143,14 @@ instead. GPU inference was **not** verified, because those libraries are absent 
 | `POST /api/transcribe` | multipart `file` (+ optional `language`) | **202** `{job_id, status}`; 413/415/422/503 on errors |
 | `GET /api/status/{id}` | `status`, `stage`, `progress` 0–1, `queue_position`, `error` | poll about every 1 s |
 | `GET /api/result/{id}` | status + `segments`, `transcript`, `srt_content`, `language`, `duration` | result fields are null until `done` |
-| `PUT /api/result/{id}/segments` | save edited captions `{segments:[{start,end,text}]}` | 409 before done; 422 on invalid times or overlaps |
+| `PUT /api/result/{id}/segments` | save cues with optional `id` and request-level `base_revision` | 409 before completion or on stale revision, 422 for invalid timing |
 | `GET /api/download/{id}?format=srt\|vtt` | subtitle file as an attachment | 409 before done |
 | `DELETE /api/jobs/{id}` | delete a job, or cancel it if processing | 204 |
 
-Job status values: `pending` → `processing` → `done` | `error`. All error responses have the shape
+Job status values: `pending` → `processing` → `done` | `error`. Application error responses have the shape
 `{"detail": "<human message>", "code": "<machine code>"}`. Failed jobs carry `error: {code, message}`.
 
-## 8. Storage and cleanup
+## Storage and cleanup
 
 - Uploads go to `backend/uploads/<job_id>/` and are **deleted as soon as the job finishes, fails or is
   cancelled**.
@@ -147,19 +160,19 @@ Job status values: `pending` → `processing` → `done` | `error`. All error re
 - Finished jobs survive a server restart. Jobs that were queued or processing during a restart are marked
   `error` / `interrupted` and must be uploaded again.
 
-## 9. Tests
+## Architecture
 
-```powershell
-cd backend
-pip install -r requirements-dev.txt
-pytest -m "not model"     # fast: unit, property, contract and API tests (mocked model), ~20 s
-pytest                    # everything incl. real model, HTTP E2E and browser scenarios A–L (~10 min)
-cd ..\frontend; npm test; npm run typecheck; npm run lint; npm run build
-```
+The Next.js and React interface sends media to FastAPI. A single worker uses FFmpeg to extract mono
+audio, runs Whisper locally and groups word timestamps into cues. The editor saves changes to disk.
+See the [architecture guide](docs/ARCHITECTURE.md) for job recovery and component boundaries.
 
-Details, including which tests are mocked and which use the real model, are in [docs/TESTING.md](docs/TESTING.md).
+## Contributing
 
-## 10. Troubleshooting
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and checks, [testing](docs/TESTING.md) for real-model
+and browser scenarios, and the [changelog](CHANGELOG.md) for changes.
+Follow the [code of conduct](CODE_OF_CONDUCT.md) and [report security issues privately](SECURITY.md).
+
+## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
@@ -171,7 +184,7 @@ Details, including which tests are mocked and which use the real model, are in [
 | Progress stays at 0 % for a while | Recognition reports progress per decoded segment (about every 30 s of audio); the first job also loads the model. |
 | Captions are wrong | Use a larger `WHISPER_MODEL` and/or set the language explicitly, then fix the remaining errors in the editor. |
 
-## 11. Known limitations
+## Known limitations
 
 The complete list is in [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md). The most important points:
 
@@ -189,3 +202,10 @@ The complete list is in [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md). 
   whose id they know. Run it locally or behind your own auth.
 - Cancellation takes effect at the next decoded segment, not instantly; FFmpeg extraction itself cannot be
   interrupted.
+
+
+## License
+
+CaptionForge is available under the [MIT License](LICENSE). Dependencies, downloaded model weights
+and [FFmpeg builds](https://ffmpeg.org/legal.html) retain their own terms. Review those terms before
+redistributing a bundled installation or container image.

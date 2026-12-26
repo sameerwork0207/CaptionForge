@@ -1,19 +1,23 @@
 # CaptionForge — Testing
 
-The latest executed results and the defect log are in [VERIFICATION_RESULTS.md](VERIFICATION_RESULTS.md). The
+Historical verification results and the defect log are in [VERIFICATION_RESULTS.md](VERIFICATION_RESULTS.md). The
 plan and acceptance criteria are in [VERIFICATION_PLAN.md](VERIFICATION_PLAN.md).
 
 ## Running
 
+Follow the [native setup](../README.md#native-installation), including `npm ci`, before browser tests.
+The commands below use PowerShell. Use the activation command for your shell on macOS and Linux.
+Run `python -m pytest --collect-only -q` in `backend` for the current inventory.
+
 ```powershell
 cd backend
-.venv\Scripts\activate
-pip install -r requirements-dev.txt      # + requirements-e2e.txt (Playwright) for browser tests
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements-e2e.txt  # includes dev dependencies and Playwright
 
-pytest -m "not model"           # unit, property, contract, mocked-model API      569 cases, ~20 s
-pytest -m "model and not e2e"   # real faster-whisper pipeline                      12 cases, ~25 s
-pytest -m e2e                   # real uvicorn + production Next.js + Chrome         31 cases, ~4 min
-pytest                          # everything                                       612 cases
+pytest -m "not model and not e2e"           # unit, property, contract, mocked-model API
+pytest -m "model and not e2e"   # real faster-whisper pipeline
+pytest -m e2e                   # real uvicorn + production Next.js + Chrome
+pytest                          # everything
 
 # optional: genuine human-speech browser workflows (A2/B2) need LibriSpeech files + manifest.json
 $env:LIBRISPEECH_DIR = "C:\path\to\librispeech_sample"; pytest tests/test_e2e_scenarios.py
@@ -36,12 +40,14 @@ Playwright drives through its `chrome`/`msedge` channel, so no browser download 
 | test_segmentation_properties.py | 304 | property (seeded random) | – | 300 random streams incl. NaN/negative/backwards timings; 5 invariants |
 | test_subtitles.py | 15 | unit | – | timestamps, escaping, in-repo strict parser |
 | test_exports_independent.py | 66 | unit | – | **third-party `srt` and `webvtt-py` parsers** |
-| test_media.py | 28 | unit | – | **real FFmpeg/ffprobe**; missing FFmpeg / timeout / exit codes simulated |
+| test_media.py | 30 | unit | – | **real FFmpeg/ffprobe**; missing FFmpeg / timeout / exit codes simulated |
 | test_config_utils.py | 23 | unit | real `ModelManager` error path | config validation, filename sanitising |
 | test_jobs.py | 10 | unit | stub pipeline | queue, FIFO, cancel, retention, recovery |
 | test_api.py | 38 | integration | **MOCKED** (`FakeWhisper`) | real HTTP stack, FFmpeg, segmentation, export, jobs |
 | test_components_extra.py | 55 | integration | **MOCKED** where a model is needed | 12 formats/rates, size and duration boundaries, malformed requests, hostile filenames, odd model output, concurrent edits, corrupt records, graceful shutdown, CORS |
 | test_frontend_contract.py | 7 | contract | – | `frontend/lib/api.ts` interfaces vs backend OpenAPI and live responses |
+| test_golden_exports.py | 10 | regression | mocked | byte-for-byte subtitle exports |
+| test_phase0_compat.py | 26 | regression | mocked | cue IDs, revisions and saved jobs |
 | test_model_pipeline.py | 12 | integration | **REAL** | accuracy on fixtures, silence, long clip, cancel, CUDA retry |
 | test_e2e_server.py | 1 | E2E | **REAL** | real uvicorn over TCP, including restart |
 | test_e2e_browser.py | 1 | E2E | **REAL** | original browser journey |

@@ -16,4 +16,4 @@ certifi>=2026.10.18
 filelock>=4.3.0
 # av 12.3.0 is pinned because newer wheels were blocked by Windows Application
 # Control on the development machine; any version accepted by faster-whisper works elsewhere.
-av==12.3.0
+av==19.1.0
